@@ -6,6 +6,7 @@ metro = pd.read_csv("metrobus_limpio.csv")          # el archivo está junto a a
 lineas = sorted(metro["linea"].unique())         # opciones del menú: las líneas que existen
 
 app = Dash(__name__)
+server = app.server
 
 app.layout = html.Div([
     html.H1("Afluencia del Metrobus"),
