@@ -3,25 +3,26 @@ import plotly.express as px
 from dash import Dash, dcc, html, Input, Output
 
 metro = pd.read_csv("metrobus_limpio.csv")          # el archivo está junto a app.py
-metro["anio"] = pd.to_numeric(metro["anio"], errors="coerce")
-metro = metro.dropna(subset=["anio"]).copy()
-metro["anio"] = metro["anio"].astype(int)
+print("Columnas en metrobus_limpio.csv:", list(metro.columns))
 
 if "estacion" not in metro.columns:
-    raise KeyError(
-        "La columna 'estacion' no existe en metrobus_limpio.csv. "
-        f"Columnas disponibles: {list(metro.columns)}"
+    raise ValueError(
+        "No se encontró la columna 'estacion' en metrobus_limpio.csv. "
+        f"Columnas actuales: {list(metro.columns)}"
     )
 
-lineas = sorted(metro["linea"].dropna().unique())
-anios = sorted(metro["anio"].unique())              # lista de enteros limpios, ej. [2023, 2024, 2025]
+metro["anio"] = pd.to_numeric(metro["anio"], errors="coerce")
+metro = metro.dropna(subset=["anio", "linea", "estacion"]).copy()
+metro["anio"] = metro["anio"].astype(int)
+metro["linea"] = metro["linea"].astype(str).str.strip()
+metro["estacion"] = metro["estacion"].astype(str).str.strip()
+
+lineas = sorted(metro["linea"].unique())
+anios = sorted(metro["anio"].unique())
 anio_inicial = 2025 if 2025 in anios else anios[-1]
 
 app = Dash(__name__)
 server = app.server
-
-col_estacion = "estacion"
-etiqueta_item = "estación"
 
 app.layout = html.Div([
     html.Div(html.H2("Afluencia del Metrobús de la CDMX"), className="encabezado"),
@@ -60,14 +61,8 @@ app.layout = html.Div([
     Input("menu_linea", "value"),
 )
 def actualizar_estaciones(linea):
-    opciones = sorted(
-        metro[metro["linea"] == linea][col_estacion]
-        .dropna()
-        .astype(str)
-        .str.strip()
-        .unique()
-    )
-    return opciones, opciones
+    estaciones_linea = sorted(metro[metro["linea"] == linea]["estacion"].unique())
+    return estaciones_linea, estaciones_linea
 
 
 @app.callback(
@@ -78,22 +73,19 @@ def actualizar_estaciones(linea):
     Input("radio_anio", "value"),
     Input("check_estaciones", "value"),
 )
-def actualizar(linea, anio_seleccionado, seleccion):
+def actualizar(linea, anio_seleccionado, estaciones_elegidas):
     anio_elegido = int(anio_seleccionado) if anio_seleccionado is not None else int(anio_inicial)
 
-    datos_linea = metro[metro["linea"] == linea].copy()
-    datos_linea[col_estacion] = datos_linea[col_estacion].astype(str).str.strip()
-
-    if seleccion:
-        datos_linea = datos_linea[datos_linea[col_estacion].isin(seleccion)]
+    datos_linea = metro[metro["linea"] == linea]
+    if estaciones_elegidas:
+        datos_linea = datos_linea[datos_linea["estacion"].isin(estaciones_elegidas)]
     else:
         datos_linea = datos_linea.iloc[0:0]
 
-    # Filtra estrictamente el año elegido (por ejemplo 2024 o 2025)
     datos_anio = datos_linea[datos_linea["anio"] == anio_elegido]
 
     top = (
-        datos_anio.groupby(col_estacion)["afluencia"]
+        datos_anio.groupby("estacion")["afluencia"]
         .sum()
         .nlargest(10)
         .sort_values()
@@ -102,7 +94,7 @@ def actualizar(linea, anio_seleccionado, seleccion):
     fig1 = px.bar(
         top,
         x="afluencia",
-        y=col_estacion,
+        y="estacion",
         orientation="h",
         title=f"Top estaciones ({anio_elegido}): {linea}",
     )
