@@ -2,20 +2,12 @@ import pandas as pd
 import plotly.express as px
 from dash import Dash, dcc, html, Input, Output
 
-metro = pd.read_csv("metrobus_limpio.csv")          # el archivo está junto a app.py
-print("Columnas en metrobus_limpio.csv:", list(metro.columns))
-
-if "estacion" not in metro.columns:
-    raise ValueError(
-        "No se encontró la columna 'estacion' en metrobus_limpio.csv. "
-        f"Columnas actuales: {list(metro.columns)}"
-    )
-
+metro = pd.read_csv("metrobus_limpio.csv")
 metro["anio"] = pd.to_numeric(metro["anio"], errors="coerce")
-metro = metro.dropna(subset=["anio", "linea", "estacion"]).copy()
+metro = metro.dropna(subset=["anio", "linea", "dia_semana", "afluencia"]).copy()
 metro["anio"] = metro["anio"].astype(int)
 metro["linea"] = metro["linea"].astype(str).str.strip()
-metro["estacion"] = metro["estacion"].astype(str).str.strip()
+metro["dia_semana"] = metro["dia_semana"].astype(str).str.strip()
 
 lineas = sorted(metro["linea"].unique())
 anios = sorted(metro["anio"].unique())
@@ -41,8 +33,8 @@ app.layout = html.Div([
             ),
 
             html.Br(),
-            html.Label("Filtra por estación"),
-            dcc.Checklist(id="check_estaciones", value=[]),
+            html.Label("Filtra por día de la semana"),
+            dcc.Checklist(id="check_dias", value=[]),
 
             html.Hr(),
             html.H3(id="total"),
@@ -56,13 +48,13 @@ app.layout = html.Div([
 
 
 @app.callback(
-    Output("check_estaciones", "options"),
-    Output("check_estaciones", "value"),
+    Output("check_dias", "options"),
+    Output("check_dias", "value"),
     Input("menu_linea", "value"),
 )
-def actualizar_estaciones(linea):
-    estaciones_linea = sorted(metro[metro["linea"] == linea]["estacion"].unique())
-    return estaciones_linea, estaciones_linea
+def actualizar_dias(linea):
+    dias_linea = sorted(metro[metro["linea"] == linea]["dia_semana"].unique())
+    return dias_linea, dias_linea
 
 
 @app.callback(
@@ -71,21 +63,21 @@ def actualizar_estaciones(linea):
     Output("total", "children"),
     Input("menu_linea", "value"),
     Input("radio_anio", "value"),
-    Input("check_estaciones", "value"),
+    Input("check_dias", "value"),
 )
-def actualizar(linea, anio_seleccionado, estaciones_elegidas):
+def actualizar(linea, anio_seleccionado, dias_elegidos):
     anio_elegido = int(anio_seleccionado) if anio_seleccionado is not None else int(anio_inicial)
 
     datos_linea = metro[metro["linea"] == linea]
-    if estaciones_elegidas:
-        datos_linea = datos_linea[datos_linea["estacion"].isin(estaciones_elegidas)]
+    if dias_elegidos:
+        datos_linea = datos_linea[datos_linea["dia_semana"].isin(dias_elegidos)]
     else:
         datos_linea = datos_linea.iloc[0:0]
 
     datos_anio = datos_linea[datos_linea["anio"] == anio_elegido]
 
     top = (
-        datos_anio.groupby("estacion")["afluencia"]
+        datos_anio.groupby("dia_semana")["afluencia"]
         .sum()
         .nlargest(10)
         .sort_values()
@@ -94,9 +86,9 @@ def actualizar(linea, anio_seleccionado, estaciones_elegidas):
     fig1 = px.bar(
         top,
         x="afluencia",
-        y="estacion",
+        y="dia_semana",
         orientation="h",
-        title=f"Top estaciones ({anio_elegido}): {linea}",
+        title=f"Afluencia por día ({anio_elegido}): {linea}",
     )
 
     por_anio = datos_linea.groupby("anio")["afluencia"].sum().reset_index()
@@ -105,7 +97,7 @@ def actualizar(linea, anio_seleccionado, estaciones_elegidas):
         x="anio",
         y="afluencia",
         markers=True,
-        title=f"Afluencia por año (selección de estaciones): {linea}",
+        title=f"Afluencia por año (selección de días): {linea}",
     )
 
     total_num = int(datos_anio["afluencia"].sum())
