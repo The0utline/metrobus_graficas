@@ -3,10 +3,15 @@ import plotly.express as px
 from dash import Dash, dcc, html, Input, Output
 
 metro = pd.read_csv("metrobus_limpio.csv")          # el archivo está junto a app.py
-lineas = sorted(metro["linea"].unique())         # opciones del menú: las líneas que existen
-anios = sorted(metro["anio"].dropna().unique())  # años disponibles en el CSV
+metro["anio"] = pd.to_numeric(metro["anio"], errors="coerce").dropna().astype(int)
+metro = metro.dropna(subset=["anio"]).copy()
+metro["anio"] = metro["anio"].astype(int)
 
-app = Dash(__name__)       # Dash carga automáticamente los CSS dentro de assets/ (ej. estilo.css)
+lineas = sorted(metro["linea"].dropna().unique())
+anios = sorted(metro["anio"].unique())              # lista de enteros limpios, ej. [2023, 2024, 2025]
+anio_inicial = 2025 if 2025 in anios else anios[-1]
+
+app = Dash(__name__)
 server = app.server
 
 col_estacion = "estacion" if "estacion" in metro.columns else "dia_semana"
@@ -22,9 +27,9 @@ app.layout = html.Div([
             html.Br(),
             html.Label("Elige un año"),
             dcc.RadioItems(
-                options=[{"label": "Todos los años", "value": "TODOS"}]
-                + [{"label": str(a), "value": a} for a in anios],
-                value="TODOS",
+                options=[{"label": str(a), "value": int(a)} for a in anios],
+                value=int(anio_inicial),
+                inline=True,
                 id="radio_anio",
             ),
 
@@ -61,15 +66,17 @@ def actualizar_estaciones(linea):
     Input("radio_anio", "value"),
     Input("check_estaciones", "value"),
 )
-def actualizar(linea, anio, seleccion):
-    datos = metro[metro["linea"] == linea]
+def actualizar(linea, anio_seleccionado, seleccion):
+    anio_elegido = int(anio_seleccionado) if anio_seleccionado is not None else int(anio_inicial)
 
+    datos_linea = metro[metro["linea"] == linea]
     if seleccion:
-        datos = datos[datos[col_estacion].isin(seleccion)]
+        datos_linea = datos_linea[datos_linea[col_estacion].isin(seleccion)]
     else:
-        datos = datos.iloc[0:0]
+        datos_linea = datos_linea.iloc[0:0]
 
-    datos_anio = datos if anio == "TODOS" else datos[datos["anio"] == anio]
+    # Filtra estrictamente el año elegido (por ejemplo 2024 o 2025)
+    datos_anio = datos_linea[datos_linea["anio"] == anio_elegido]
 
     top = (
         datos_anio.groupby(col_estacion)["afluencia"]
@@ -78,16 +85,15 @@ def actualizar(linea, anio, seleccion):
         .sort_values()
         .reset_index()
     )
-    sufijo_anio = "Todos los años" if anio == "TODOS" else str(anio)
     fig1 = px.bar(
         top,
         x="afluencia",
         y=col_estacion,
         orientation="h",
-        title=f"Top {etiqueta_item} ({sufijo_anio}): {linea}",
+        title=f"Top {etiqueta_item} ({anio_elegido}): {linea}",
     )
 
-    por_anio = datos.groupby("anio")["afluencia"].sum().reset_index()
+    por_anio = datos_linea.groupby("anio")["afluencia"].sum().reset_index()
     fig2 = px.line(
         por_anio,
         x="anio",
@@ -97,9 +103,9 @@ def actualizar(linea, anio, seleccion):
     )
 
     total_num = int(datos_anio["afluencia"].sum())
-    total = f"Afluencia total ({sufijo_anio}): {total_num:,} personas"
+    total = f"Afluencia total ({anio_elegido}): {total_num:,} personas"
     return fig1, fig2, total
 
 
 if __name__ == "__main__":
-    app.run(debug=True)      # para que otras computadoras de la red lo abran: app.run(host="0.0.0.0")
+    app.run(debug=True)
